@@ -7,6 +7,8 @@ import { ActiveOrderCard } from "../../components/ActiveOrder";
 import { CategoryStrip, FeaturedPicks, OrderBar, PersonalRows, PickedForYou, RowHead, WhatsNew } from "../../components/MenuBrowser";
 import { PromoCards, RewardsCard } from "../../components/Rewards";
 import { StreakCard } from "../../components/Streak";
+import { Spotlight } from "../../components/Spotlight";
+import { HowItWorks } from "../../components/HowItWorks";
 import { homeTagline } from "../../config";
 import { photos as bundledPhotos } from "../../photos";
 import { useMemory } from "../../lib/memory";
@@ -51,6 +53,7 @@ export default function Home() {
         <Text accessibilityRole="header" style={{ fontFamily: fonts.display, fontSize: 28, lineHeight: 34, color: colors.ink }}>{greeting(new Date(), contact.name)}</Text>
       </Reveal>
       <ActiveOrderCard style={{ marginBottom: 14 }} />
+      <HowItWorks style={{ marginBottom: 14 }} />
       <PromoCards style={{ marginBottom: 14 }} />
       <Reveal>
         <View style={[{ borderRadius: radius.hero, overflow: "hidden", padding: 22, paddingBottom: 0 }, gradient(colors.espresso, "linear-gradient(165deg, #3E2C1C 0%, #271B12 55%, #1A1109 100%)"), shadowStrong]}>
@@ -76,6 +79,8 @@ export default function Home() {
           </View>
         </View>
       </Reveal>
+
+      <Reveal delay={60} style={{ marginTop: 18 }}><Spotlight /></Reveal>
 
       <Reveal delay={90}><RewardsCard style={{ marginTop: 18 }} /></Reveal>
       <Reveal delay={150}><StreakCard style={{ marginTop: 14 }} /></Reveal>

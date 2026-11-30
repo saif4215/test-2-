@@ -136,6 +136,14 @@ export function featuredItems(menu, max = 4) {
   return out;
 }
 
+/** The big picture cards at the top of Home: what the café labelled New or Seasonal first, then the café's own Home picks, each item once (up to `max`). Nothing until the café chooses some. */
+export function spotlightItems(menu, max = 5) {
+  const seen = new Set(), out = [];
+  if (!menu || !menu.groups) return out;
+  for (const it of [...newItems(menu, max), ...featuredItems(menu, max)]) if (!seen.has(it.id) && out.length < max) { seen.add(it.id); out.push(it); }
+  return out;
+}
+
 /**
  * "Add something else": up to `max` items to offer next to an item or an order. Items from the other half of the menu come first
  * (a drink is offered food, food is offered drinks), one from each category in turn so there is variety, then other categories of the same half.

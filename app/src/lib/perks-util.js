@@ -43,3 +43,12 @@ export function streakLine(s) {
   const more = s.next ? s.next - s.weeks : 0;
   return more ? `${more} more ${more === 1 ? "week" : "weeks"} to reach ${s.next}.` : "What a run. Thank you for coming so often!";
 }
+
+/** The three steps of "How it works" on Home. When customers pay in the app the middle step says so; otherwise they pay at the counter. */
+export function howItWorks(paysInApp) {
+  return [
+    { icon: "restaurant-outline", title: "Pick", text: "Choose your food and drinks, and make them your way." },
+    paysInApp ? { icon: "card-outline", title: "Pay", text: "Pay right here with a card, Apple Pay or Google Pay." } : { icon: "receipt-outline", title: "Send", text: "Send your order. You pay at the counter." },
+    { icon: "bag-check-outline", title: "Pick up", text: "Watch the cup fill, then walk in and grab it." },
+  ];
+}

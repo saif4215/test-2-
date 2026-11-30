@@ -47,7 +47,7 @@ export function MemoryProvider({ children }) {
   /** "Clear everything on this phone": favorites, usual drinks, past orders, points, searches, ratings, the saved name and phone, and the Settings choices. */
   const resetAll = useCallback(() => {
     setFavorites([]); setRecent([]); setUsuals([]); setHistory([]); setPoints({ balance: 0, awarded: [] }); setContact(NO_CONTACT); setActive(null);
-    AsyncStorage.multiRemove(["maruf:searches", "maruf:rated", "maruf:notify", "maruf:appearance", "maruf:menu-layout"]).catch(() => {});
+    AsyncStorage.multiRemove(["maruf:searches", "maruf:rated", "maruf:notify", "maruf:appearance", "maruf:menu-layout", "maruf:howto"]).catch(() => {});
     resetPrefs();
   }, []);
   const value = useMemo(() => ({ points, awardPoints, spendPoints, usuals, history, addUsual, removeUsual, favorites, recent, contact, active, activeStatus, toggleFavorite, rememberOrder, rememberContact, rememberActive, forgetActive, resetAll, setActiveStatus }), [points, awardPoints, spendPoints, usuals, history, addUsual, removeUsual, favorites, recent, contact, active, activeStatus, toggleFavorite, rememberOrder, rememberContact, rememberActive, forgetActive, resetAll]);

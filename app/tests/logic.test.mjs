@@ -904,3 +904,28 @@ test("an order paid in the app never tells the customer to pay at the counter", 
   assert.equal("paid" in readActive({ id: "ABCD1234", at: now }, now), false);
   assert.equal("paid" in readActive({ id: "ABCD1234", at: now, paid: "yes" }, now), false);   // only a real true counts
 });
+
+// ── more food-app extras: ready-by time, how it works, spotlight, sharing ─────────────────────────────
+import { howItWorks } from "../src/lib/perks-util.js";
+import { spotlightItems } from "../src/lib/site-merge.js";
+
+test("how it works says pay in the app only when the café takes payment there", () => {
+  assert.equal(howItWorks(true).length, 3);
+  assert.match(howItWorks(true)[1].text, /Apple Pay/);
+  assert.match(howItWorks(false)[1].text, /pay at the counter/);
+  assert.doesNotMatch(JSON.stringify(howItWorks(false)), /Apple Pay/);
+});
+
+test("the spotlight shows only what the café chose: New and Seasonal first, then its Home picks, each once", () => {
+  const menu = { groups: { Drinks: { Coffee: [
+    { id: "a", name: "A", cents: 300, featured: true },
+    { id: "b", name: "B", cents: 300, badge: "Seasonal" },
+    { id: "c", name: "C", cents: 300, badge: "New", featured: true },
+    { id: "d", name: "D", cents: 300 },
+    { id: "e", name: "E", cents: 300, badge: "New", hidden: true },
+  ] } } };
+  assert.deepEqual(spotlightItems(menu).map((i) => i.id), ["c", "b", "a"]);
+  assert.deepEqual(spotlightItems(menu, 2).map((i) => i.id), ["c", "b"]);
+  assert.deepEqual(spotlightItems({ groups: { X: { Y: [{ id: "z", name: "Z", cents: 100 }] } } }), []);   // nothing chosen: nothing shown
+  assert.deepEqual(spotlightItems(undefined), []);
+});
