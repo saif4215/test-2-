@@ -307,7 +307,30 @@ If your Square account has **Square Loyalty** (a paid Square add-on) with a prog
 
 ### Tips at checkout
 
-The order screen offers **Add a tip (optional)**: No tip, 15%, 20%, 25% (of the subtotal before tax), or Other (a typed amount). It is a **planned tip, not a charge**: the customer pays at the counter, so the tip goes on the Square order as a note on the pickup ("Tip planned: $2.70. Add it when the customer pays.") and the cashier adds it when taking payment. It never changes the order's price, and it is **not** recorded as a service charge, because Square would count that as sales instead of a tip. Tips are not counted for points. Set `TIPS=off` to hide the tip choices.
+The order screen offers **Add a tip (optional)**: No tip, 15%, 20%, 25% (of the subtotal before tax), or Other (a typed amount). When customers **pay in the app**, the tip is charged with the payment as a real tip in Square. When they pay at the counter it is only a **planned tip**: it goes on the Square order as a note on the pickup ("Tip planned: $2.70. Add it when the customer pays.") and the cashier adds it when taking payment. Either way it never changes the order's price, and it is **not** recorded as a service charge, because Square would count that as sales instead of a tip. Tips are not counted for points. Set `TIPS=off` to hide the tip choices.
+
+### Selling gift cards in the app
+
+Customers can buy a gift card on the Contact tab (**Buy a gift card**): choose $10, $25, $50, $100 or their own whole-dollar amount from $5 to $200, say who it is from (and, if they like, who it is for, with a message), and pay with the card form, Apple Pay or Google Pay. The card number is on their screen the moment the payment goes through, and they can copy it or share it. If they typed the recipient's email and you have email set up (Resend, see section 2), the recipient is emailed the number too.
+
+It is **off by default**. To turn it on, add `GIFT_CARD_SALES=on` to the `.env` file. It also needs paying in the app (the Square Application ID above).
+
+How it works, and what to know before you switch it on:
+- The server makes a Square order with one **gift card** line, charges the payment for exactly that amount (no tax), then creates a digital gift card and activates it for that order. Square's gift card number comes back to the customer's screen. Only the **last 4 digits** are kept in the dashboard (Gift cards tab, with who bought it, when, and for whom).
+- **If a customer paid but the card could not be finished** (Square had a problem a moment later), the customer is told "You paid, we're finishing your card" and is never shown an error. You get an alert (email or chat message, the same way new requests arrive) with the Square order, and the sale shows in red on the Gift cards tab. Finish it by hand in your Square Dashboard (create and activate the card), or refund the payment. Pressing Pay again with the same details never charges twice or makes a second card.
+- A gift card can be **used at the counter** (give the number to the cashier). The app does not take a gift card as payment for an app order.
+- A gift card cannot be bought for less than $5 or more than $200, and `GIFT_RATE_LIMIT_PER_MIN` (default 6) limits how fast one connection can try.
+- **Not tested against real Square.** This was written from Square's gift card documentation and tried only against a stand-in. Before real money: switch it on with your Sandbox keys, buy a card with Square's test card `4111 1111 1111 1111`, and check in the Sandbox Dashboard that the order, the payment and an **active** gift card with the right balance all appear. Then check the balance on the Contact tab. Only then switch to your Production keys.
+
+### Languages, text size and contrast
+
+- **Languages.** In Settings a customer can choose English, Español, العربية (read right to left) or বাংলা, or leave it on "Same as my phone", which uses the phone's language when the app has it. The app's buttons, headings and messages change. **Menu items, descriptions, labels, news, hours and your promotions stay exactly as you wrote them in the dashboard**, in whatever language you wrote them. The translations were written by an AI and have **not** been checked by a native speaker: have someone who reads each language go through them (the lists are the files in `app/src/lib/strings/`, one line per English sentence) before you rely on them. A line that is not in a list simply shows in English. The screens for large orders, events and the chat assistant are not translated yet.
+- **Text size and contrast.** In Settings, "Easier to read": text size Normal, Large or Extra large, and High contrast (darker text, or lighter in the dark look, with firmer borders). On the web this changes every word; on a phone the phone's own text size setting already does.
+
+### Your usual, and My combos
+
+- **Your usual.** If a customer has ordered the same item the same way at least twice at this time of day (morning, lunch, afternoon, evening), Home offers it: "Your usual morning pick: Latte, Large, Hot", with one tap to add it. "Not now" puts it away until the next part of the day. It uses only the orders on the customer's own phone.
+- **My combos.** On My order, with two or more different items, "Save this order as a combo" saves it under a name. It then shows on Home under **My combos** with one tap to add everything, at today's prices from your menu (an item you have since hidden is left out, and the card says so).
 
 ### Streak, the cup, and the little animations
 

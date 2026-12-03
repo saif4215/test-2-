@@ -67,6 +67,25 @@ export function readUsuals(v) {
   return v.filter((u) => u && typeof u.id === "string" && typeof u.itemId === "string").slice(0, MAX_USUALS).map((u) => ({ id: u.id.slice(0, 20), itemId: u.itemId.slice(0, 80), name: str(u.name, 80) || "My usual", choice: choiceOf(u.choice) }));
 }
 
+export const MAX_COMBOS = 6;
+
+const cleanLines = (lines) => (Array.isArray(lines) ? lines : []).filter((l) => l && typeof l.id === "string" && l.id && Number(l.qty) >= 1).slice(0, 12).map((l) => ({ id: l.id.slice(0, 80), qty: Math.min(20, Math.floor(Number(l.qty))), ...(Object.keys(choiceOf(l.choice)).length ? { choice: choiceOf(l.choice) } : {}) }));
+
+/** Save the order as a combo ("my morning coffee and croissant"): { id, name, lines: [{ id, qty, choice? }] }, newest first. It needs at least two different items. Saving under a name already used replaces that combo. */
+export function addCombo(list, { name, lines }, makeId = () => Math.random().toString(36).slice(2, 10)) {
+  const clean = cleanLines(lines);
+  if (clean.length < 2) return list;
+  const entry = { id: makeId(), name: str(String(name || "").trim(), 40).trim() || "My combo", lines: clean };
+  return [entry, ...list.filter((c) => c.name.toLowerCase() !== entry.name.toLowerCase())].slice(0, MAX_COMBOS);
+}
+export const removeCombo = (list, id) => list.filter((c) => c.id !== id);
+
+/** Parse the saved combos, forgetting anything that does not look right. */
+export function readCombos(v) {
+  if (!Array.isArray(v)) return [];
+  return v.filter((c) => c && typeof c.id === "string").slice(0, MAX_COMBOS).map((c) => ({ id: c.id.slice(0, 20), name: str(c.name, 40) || "My combo", lines: cleanLines(c.lines) })).filter((c) => c.lines.length >= 2);
+}
+
 /** Keep a past order for the history screen: { at, subtotal, lines: [{ id, qty, choice? }] }, newest first. An empty order is not kept. */
 export function recordHistory(history, entries, { at = Date.now(), subtotal = null } = {}) {
   const lines = entries.filter((l) => l && l.id && l.qty > 0).map((l) => ({ id: l.id, qty: l.qty, ...(l.choice && Object.keys(choiceOf(l.choice)).length ? { choice: choiceOf(l.choice) } : {}) }));

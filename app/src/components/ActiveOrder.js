@@ -65,7 +65,7 @@ export function ActiveOrderCard({ compact, style }) {
   return (
     <View style={[{ flexDirection: "row", alignItems: "center", gap: 8 }, style]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Your order${active.ref ? ` ${active.ref}` : ""}: ${info.title}. See details`} onPress={open}
-        style={({ pressed }) => [{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.surface, borderRadius: compact ? 18 : radius.card, borderWidth: 1, borderColor: ready ? colors.success : "rgba(36,26,18,0.06)", padding: compact ? 10 : 14, opacity: pressed ? 0.92 : 1 }, shadow]}>
+        style={({ pressed }) => [{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.surface, borderRadius: compact ? 18 : radius.card, borderWidth: 1, borderColor: ready ? colors.success : colors.edge, padding: compact ? 10 : 14, opacity: pressed ? 0.92 : 1 }, shadow]}>
         <View style={{ width: compact ? 38 : 46, height: compact ? 38 : 46, borderRadius: 23, backgroundColor: tone.bg, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {canceled ? <Ionicons name={tone.icon} size={compact ? 19 : 23} color={tone.fg} /> : <View style={{ marginTop: compact ? 6 : 8, marginLeft: compact ? 0 : 0 }}><Cup level={cupLevel(info.status)} size={compact ? 22 : 27} scale={1} bounceKey={info.status} {...cupMood(info.status)} steam={false} /></View>}
         </View>

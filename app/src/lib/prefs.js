@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// The choices a customer makes in Settings, kept on their own phone: how the app looks (follow the phone, always light, always dark) and how the Menu is laid out.
-const KEYS = { appearance: "maruf:appearance", menuLayout: "maruf:menu-layout" };
+// The choices a customer makes in Settings, kept on their own phone: how the app looks (follow the phone, always light, always dark), high contrast, text size, and how the Menu is laid out.
+const KEYS = { appearance: "maruf:appearance", menuLayout: "maruf:menu-layout", contrast: "maruf:contrast", textScale: "maruf:text-scale", lang: "maruf:lang" };
 import { DEFAULTS, cleanPref } from "./prefs-util";
 
 let state = { ...DEFAULTS };
@@ -10,9 +10,9 @@ const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());
 
 // Load what was saved, once, then tell whoever is listening.
-AsyncStorage.multiGet([KEYS.appearance, KEYS.menuLayout]).then((pairs) => {
+AsyncStorage.multiGet(Object.values(KEYS)).then((pairs) => {
   const got = Object.fromEntries(pairs || []);
-  state = { appearance: cleanPref("appearance", got[KEYS.appearance]), menuLayout: cleanPref("menuLayout", got[KEYS.menuLayout]) };
+  state = Object.fromEntries(Object.keys(KEYS).map((k) => [k, cleanPref(k, got[KEYS[k]])]));
   emit();
 }).catch(() => {});
 
@@ -27,5 +27,5 @@ export function setPref(name, value) {
 /** Back to the defaults (used by "Clear everything on this phone"). */
 export function resetPrefs() { state = { ...DEFAULTS }; emit(); }
 
-/** { appearance, menuLayout }, redrawing the screen when either changes. */
+/** { appearance, menuLayout, contrast, textScale }, redrawing the screen when any changes. */
 export const usePrefs = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state, () => state);

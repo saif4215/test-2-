@@ -1,40 +1,19 @@
 import { Appearance, Platform } from "react-native";
 
-// Warm palette taken from the Maruf logo (black and gold) on a warm white ground.
-const light = {
-  bg: "#FBF8F2", surface: "#FFFFFF", tint: "#F3EBDC", line: "#ECE3D4", outline: "#CDBFAB",
-  ink: "#1B1511", muted: "#6B6158", placeholder: "#9A9087",
-  gold: "#D9A441",        // fills and accents
-  goldDeep: "#B9821F",    // pressed gold, icons on cream
-  goldSoft: "#F7ECD1",    // pale gold wash behind icons and active tabs
-  goldText: "#8A5F1B",    // gold used for text on light backgrounds (passes contrast)
-  espresso: "#241A12", espressoLift: "#3A2A1C", cream: "#F6F1E7", creamMuted: "#D9CFBF",
-  danger: "#B3261E", dangerSoft: "#FBEAE8", success: "#2E7D4F", successSoft: "#DDF0E4",
-  onGold: "#1B1511",      // text and icons on gold: dark in both looks
-  onDark: "#F6F1E7", onDarkMuted: "#D9CFBF",   // text on the dark brown cards: light in both looks
-};
-
-// The dark look: the same warm browns, turned around. `ink` is the main text colour and `cream` is the text that sits ON ink (buttons, the chosen chip), so both swap.
-const dark = {
-  bg: "#14100C", surface: "#1F1913", tint: "#2A2118", line: "#392E22", outline: "#5A4B3A",
-  ink: "#F3EBDD", muted: "#B5A998", placeholder: "#8F8372",
-  gold: "#D9A441", goldDeep: "#B9821F", goldSoft: "#3A2C14", goldText: "#E5B960",
-  espresso: "#241A12", espressoLift: "#3A2A1C", cream: "#1B1511", creamMuted: "#3A2F23",
-  danger: "#F0867C", dangerSoft: "#3B1F1C", success: "#6FCB97", successSoft: "#1C3326",
-  onGold: "#1B1511", onDark: "#F6F1E7", onDarkMuted: "#D9CFBF",
-};
+import { paletteFor } from "./palettes";
 
 /** The colours in use. One shared object: switching the look changes its values in place, and screens read them as they draw. */
-export const colors = { ...light };
-let scheme = "light";
+export const colors = { ...paletteFor("light", false) };
+let scheme = "light", high = false;
 export const isDark = () => scheme === "dark";
+export const isHighContrast = () => high;
 
-/** Switch the look ("light" or "dark"). Returns true when it changed. */
-export function applyScheme(name) {
-  const next = name === "dark" ? "dark" : "light";
-  if (next === scheme) return false;
-  Object.assign(colors, next === "dark" ? dark : light);
-  scheme = next;
+/** Switch the look ("light" or "dark") and, optionally, to high contrast. Returns true when something changed. */
+export function applyScheme(name, highContrast = false) {
+  const next = name === "dark" ? "dark" : "light", nextHigh = highContrast === true;
+  if (next === scheme && nextHigh === high) return false;
+  Object.assign(colors, paletteFor(next, nextHigh));
+  scheme = next; high = nextHigh;
   return true;
 }
 // Start in the look the phone is in, so the first screen is already right.

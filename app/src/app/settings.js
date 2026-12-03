@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { Body, Button, Card, Chip, Field, H1, H3, Small } from "../components/ui";
 import { FormShell } from "../components/FormShell";
 import { NotifyToggle } from "../components/NotifyToggle";
@@ -10,11 +10,14 @@ import { colors } from "../theme";
 
 const APPEARANCE = [["auto", "Same as my phone"], ["light", "Light"], ["dark", "Dark"]];
 const LAYOUT = [["swipe", "Swipe cards"], ["list", "List"]];
+const LANGUAGES = [["auto", "Same as my phone"], ["en", "English"], ["es", "Español"], ["ar", "العربية"], ["bn", "বাংলা"]];
+const CONTRAST = [["normal", "Normal"], ["high", "High contrast"]];
+const TEXT = [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]];
 
 /** Settings: the name and phone used for pickup, light or dark, how the Menu is laid out, and a way to clear everything the app remembers. All of it lives on this phone only. */
 export default function Settings() {
   const { contact, rememberContact, resetAll } = useMemory();
-  const { appearance, menuLayout } = usePrefs();
+  const { appearance, menuLayout, contrast, textScale, lang } = usePrefs();
   const [name, setName] = useState(contact.name), [phone, setPhone] = useState(contact.phone);
   const [saved, setSaved] = useState(false), [sure, setSure] = useState(false), [cleared, setCleared] = useState(false);
   const changed = name.trim() !== contact.name || phone.trim() !== contact.phone;
@@ -35,6 +38,27 @@ export default function Settings() {
         <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {APPEARANCE.map(([id, label]) => <Chip key={id} label={label} active={appearance === id} onPress={() => setPref("appearance", id)} />)}
         </View>
+      </Card>
+
+      <Card style={{ padding: 16, gap: 12 }}>
+        <H3>Language</H3>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Language" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {LANGUAGES.map(([id, label]) => <Chip key={id} label={label} active={lang === id} onPress={() => { setPref("lang", id); if (Platform.OS === "web" && typeof window !== "undefined") setTimeout(() => window.location.reload(), 250); }} />)}
+        </View>
+        <Small>The app's buttons and messages change. Menu items, descriptions and news are shown as Maruf Cafe wrote them. Arabic is read right to left.</Small>
+      </Card>
+
+      <Card style={{ padding: 16, gap: 12 }}>
+        <H3>Easier to read</H3>
+        <Small>Text size</Small>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Text size" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {TEXT.map(([id, label]) => <Chip key={id} label={label} active={textScale === id} onPress={() => setPref("textScale", id)} />)}
+        </View>
+        <Small>Contrast</Small>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Contrast" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {CONTRAST.map(([id, label]) => <Chip key={id} label={label} active={contrast === id} onPress={() => setPref("contrast", id)} />)}
+        </View>
+        <Small>High contrast makes the text darker (or lighter in the dark look) and the borders firmer. On a phone, the phone's own text size setting also makes every word bigger.</Small>
       </Card>
 
       <Card style={{ padding: 16, gap: 12 }}>

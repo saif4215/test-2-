@@ -72,7 +72,7 @@ export function Button({ title, onPress, href, variant = "primary", size = "larg
 }
 
 export function Card({ children, style, onPress, label }) {
-  const base = [{ backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", overflow: "hidden" }, shadow, style];
+  const base = [{ backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.edge, overflow: "hidden" }, shadow, style];
   if (!onPress) return <View style={base}>{children}</View>;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [base, pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] }, springy]}>{children}</Pressable>;
 }
@@ -133,7 +133,7 @@ export function StatusPill({ open, children, dark, compact }) {
 export function ActionTile({ icon, title, sub, onPress, label, style }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label || `${title}${sub ? `: ${sub}` : ""}`} onPress={onPress}
-      style={({ pressed }) => [{ flex: 1, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", padding: 14, gap: 10, minHeight: 112, opacity: pressed ? 0.92 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] }, springy, shadow, style]}>
+      style={({ pressed }) => [{ flex: 1, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.edge, padding: 14, gap: 10, minHeight: 112, opacity: pressed ? 0.92 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] }, springy, shadow, style]}>
       <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.goldSoft, alignItems: "center", justifyContent: "center" }}><Ionicons name={icon} size={21} color={colors.goldText} /></View>
       <View style={{ gap: 1 }}>
         <Text style={{ fontSize: 15, fontWeight: "800", color: colors.ink }}>{title}</Text>
@@ -182,7 +182,7 @@ export function Disclosure({ title, hint, icon, children, defaultOpen = false, o
   const isOpen = open === undefined ? inner : open;
   const toggle = () => { if (open === undefined) setInner(!inner); onToggle?.(!isOpen); };
   return (
-    <View style={[flat ? { borderTopWidth: 1, borderColor: colors.line } : [{ backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", overflow: "hidden" }, shadow]]}>
+    <View style={[flat ? { borderTopWidth: 1, borderColor: colors.line } : [{ backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.edge, overflow: "hidden" }, shadow]]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} aria-expanded={isOpen} onPress={toggle} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: flat ? 0 : 16, minHeight: 58, opacity: pressed ? 0.85 : 1 })}>
         {icon ? <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.goldSoft, alignItems: "center", justifyContent: "center" }}><Ionicons name={icon} size={19} color={colors.goldText} /></View> : null}
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>

@@ -52,3 +52,36 @@ export function howItWorks(paysInApp) {
     { icon: "bag-check-outline", title: "Pick up", text: "Watch the cup fill, then walk in and grab it." },
   ];
 }
+
+// ── "your usual", by the time of day ──────────────────────────────────────────────────────────────
+/** The part of the day an hour belongs to, in the phone's own time. */
+export function daypartOf(ms) {
+  const h = new Date(ms).getHours();
+  if (h >= 5 && h < 11) return { id: "morning", title: "Your usual morning pick" };
+  if (h >= 11 && h < 15) return { id: "midday", title: "Your usual lunch pick" };
+  if (h >= 15 && h < 19) return { id: "afternoon", title: "Your usual afternoon pick" };
+  return { id: "evening", title: "Your usual evening pick" };
+}
+
+/**
+ * What this customer usually orders at this time of day, from the orders in their history (newest first, each with `at` and `lines`):
+ * the same item made the same way, ordered in this part of the day at least `minTimes` different times (once per order). Ties go to the most recent. null when nothing repeats.
+ */
+export function usualForNow(history, now = Date.now(), minTimes = 2) {
+  const part = daypartOf(now), seen = new Map();
+  for (const o of Array.isArray(history) ? history : []) {
+    if (!o || !Number.isFinite(Number(o.at)) || daypartOf(Number(o.at)).id !== part.id || !Array.isArray(o.lines)) continue;
+    const inThisOrder = new Set();
+    for (const l of o.lines) {
+      if (!l || typeof l.id !== "string") continue;
+      const key = `${l.id}|${JSON.stringify(l.choice || {})}`;
+      if (inThisOrder.has(key)) continue;
+      inThisOrder.add(key);
+      const cur = seen.get(key);
+      if (cur) cur.count += 1; else seen.set(key, { id: l.id, choice: l.choice || undefined, count: 1, latest: Number(o.at) });
+    }
+  }
+  let best = null;
+  for (const c of seen.values()) if (c.count >= minTimes && (!best || c.count > best.count || (c.count === best.count && c.latest > best.latest))) best = c;
+  return best ? { part, id: best.id, choice: best.choice, count: best.count } : null;
+}

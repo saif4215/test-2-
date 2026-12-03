@@ -30,8 +30,8 @@ const asToken = (r) => (r && r.status === "OK" && r.token ? { ok: true, token: r
  * The payment box at the bottom of My order. `onSubmit(tokenize)` is called when the customer taps Pay (or Apple Pay / Google Pay): the screen checks the pickup details,
  * then calls tokenize() for the one-time token and sends the order with it. totalCents is only what the buttons show: the café's server charges the exact total Square works out.
  */
-export function PayForm({ payments, totalCents, disabled, busy, onSubmit }) {
-  if (typeof window !== "undefined" && window.__MARUF_PREVIEW) return <DemoPay totalCents={totalCents} disabled={disabled} busy={busy} onSubmit={onSubmit} />;
+export function PayForm({ payments, totalCents, disabled, busy, onSubmit, action = "place the order" }) {
+  if (typeof window !== "undefined" && window.__MARUF_PREVIEW) return <DemoPay totalCents={totalCents} disabled={disabled} busy={busy} onSubmit={onSubmit} action={action} />;
   if (Platform.OS !== "web") {
     return (
       <View accessibilityRole="alert" style={{ gap: 6, padding: 14, borderRadius: 16, backgroundColor: colors.goldSoft }}>
@@ -40,10 +40,10 @@ export function PayForm({ payments, totalCents, disabled, busy, onSubmit }) {
       </View>
     );
   }
-  return <SquarePay payments={payments} totalCents={totalCents} disabled={disabled} busy={busy} onSubmit={onSubmit} />;
+  return <SquarePay payments={payments} totalCents={totalCents} disabled={disabled} busy={busy} onSubmit={onSubmit} action={action} />;
 }
 
-function SquarePay({ payments, totalCents, disabled, busy, onSubmit }) {
+function SquarePay({ payments, totalCents, disabled, busy, onSubmit, action }) {
   const [phase, setPhase] = useState("loading");   // loading, ready, failed
   const [wallets, setWallets] = useState({ apple: false, google: false });
   const sq = useRef(null), card = useRef(null), wallet = useRef({ apple: null, google: null });
@@ -117,7 +117,7 @@ function SquarePay({ payments, totalCents, disabled, busy, onSubmit }) {
       <View accessible accessibilityLabel="Card details" nativeID="maruf-card" style={{ minHeight: phase === "ready" ? 0 : 96 }} />
       {phase === "loading" ? <Small>Loading the secure card form…</Small> : null}
       {phase === "failed" ? <Small style={{ color: colors.danger }}>We couldn't load the card form. Check your connection and reload this page, or call us.</Small> : null}
-      <Button title={busy ? "Paying…" : `Pay ${money(totalCents)}`} variant="gold" icon="lock-closed-outline" disabled={disabled || busy || phase !== "ready"} accessibilityLabel={`Pay ${money(totalCents)} and place the order`} onPress={payCard} />
+      <Button title={busy ? "Paying…" : `Pay ${money(totalCents)}`} variant="gold" icon="lock-closed-outline" disabled={disabled || busy || phase !== "ready"} accessibilityLabel={`Pay ${money(totalCents)} and ${action}`} onPress={payCard} />
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name="shield-checkmark-outline" size={16} color={colors.muted} />
         <Small>Payments are handled by Square. Your card details never reach Maruf Cafe.</Small>
@@ -127,7 +127,7 @@ function SquarePay({ payments, totalCents, disabled, busy, onSubmit }) {
 }
 
 /** The shared preview page has no real payments: a labelled stand-in so the layout can be seen. Nothing is charged and nothing is sent. */
-function DemoPay({ totalCents, disabled, busy, onSubmit }) {
+function DemoPay({ totalCents, disabled, busy, onSubmit, action }) {
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "800", color: colors.ink }}>Pay now</Text>
@@ -138,7 +138,7 @@ function DemoPay({ totalCents, disabled, busy, onSubmit }) {
         <View style={{ flex: 1 }}><Field label="Security code" value="123" editable={false} /></View>
         <View style={{ flex: 1 }}><Field label="ZIP" value="10309" editable={false} /></View>
       </View>
-      <Button title={busy ? "Paying…" : `Pay ${money(totalCents)}`} variant="gold" icon="lock-closed-outline" disabled={disabled || busy} accessibilityLabel={`Pay ${money(totalCents)} and place the order`} onPress={() => onSubmit(async () => ({ ok: true, token: "cnon:card-nonce-demo" }))} />
+      <Button title={busy ? "Paying…" : `Pay ${money(totalCents)}`} variant="gold" icon="lock-closed-outline" disabled={disabled || busy} accessibilityLabel={`Pay ${money(totalCents)} and ${action}`} onPress={() => onSubmit(async () => ({ ok: true, token: "cnon:card-nonce-demo" }))} />
       <Small style={{ textAlign: "center" }}>Payments are handled by Square. Your card details never reach Maruf Cafe.</Small>
     </View>
   );

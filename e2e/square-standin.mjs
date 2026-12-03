@@ -7,6 +7,7 @@ export async function startSquare() {
   const state = { fulfillment: "PROPOSED", loyalty: true };   // loyalty: false = this Square account has no Loyalty add-on
   const orderKeys = new Map();   // order ids by idempotency key
   const payments = new Map();   // payments by idempotency key (Square answers a repeat of the same request with the same payment)
+  const madeCards = new Map(), cardKeys = new Map(), activityKeys = new Map(), activities = [];   // gift cards the app sold
   const accounts = new Map(), counted = new Map();   // loyalty accounts by id; points already given for an order, by account+order
   const PROGRAM = { id: "PROGRAM1", status: "ACTIVE", reward_tiers: [{ id: "TIER_COOKIE", name: "A free cookie", points: 10 }, { id: "TIER_DRINK", name: "A free drink", points: 100 }] };
   const server = http.createServer(async (req, res) => {
@@ -17,7 +18,8 @@ export async function startSquare() {
     if (req.method === "POST" && req.url === "/v2/orders") {
       if (json.idempotency_key && orderKeys.has(json.idempotency_key)) return res.end(JSON.stringify({ order: orders.get(orderKeys.get(json.idempotency_key)) }));   // Square answers a repeat of the same request with the same order
       const sub = json.order.line_items.reduce((s, l) => s + l.base_price_money.amount * Number(l.quantity), 0);
-      const order = { id: "SQORDER" + (orders.size + 1) + "ABCDEF", version: 1, state: "OPEN", location_id: json.order.location_id, reference_id: json.order.reference_id, source: json.order.source, total_money: { amount: Math.round(sub * 1.08875), currency: "USD" }, total_tax_money: { amount: Math.round(sub * 1.08875) - sub, currency: "USD" }, fulfillments: [{ type: "PICKUP", state: "PROPOSED", pickup_details: json.order.fulfillments?.[0]?.pickup_details }] };
+      const gift = json.order.line_items.every((l) => l.item_type === "GIFT_CARD"), rate = gift ? 1 : 1.08875;   // a gift card order has no tax and nothing to pick up
+      const order = { id: "SQORDER" + (orders.size + 1) + "ABCDEF", version: 1, state: "OPEN", location_id: json.order.location_id, reference_id: json.order.reference_id, source: json.order.source, line_items: json.order.line_items.map((l, i) => ({ ...l, uid: "LINE" + (i + 1) })), total_money: { amount: Math.round(sub * rate), currency: "USD" }, total_tax_money: { amount: Math.round(sub * rate) - sub, currency: "USD" }, fulfillments: gift ? [] : [{ type: "PICKUP", state: "PROPOSED", pickup_details: json.order.fulfillments?.[0]?.pickup_details }] };
       orders.set(order.id, order);
       if (json.idempotency_key) orderKeys.set(json.idempotency_key, order.id);
       return res.end(JSON.stringify({ order }));
@@ -49,10 +51,29 @@ export async function startSquare() {
       if (json.order && json.order.state === "CANCELED") { o.state = "CANCELED"; o.version += 1; }
       return res.end(JSON.stringify({ order: o }));
     }
+    if (req.method === "POST" && req.url === "/v2/gift-cards") {   // a card is made (PENDING); the same request key gives the same card
+      calls.giftCreate = (calls.giftCreate || 0) + 1;
+      if (state.failGiftCard === "create") { res.statusCode = 500; return res.end(JSON.stringify({ errors: [{ code: "INTERNAL_SERVER_ERROR" }] })); }
+      if (cardKeys.has(json.idempotency_key)) return res.end(JSON.stringify({ gift_card: madeCards.get(cardKeys.get(json.idempotency_key)) }));
+      const n = madeCards.size + 1, card = { id: "gftc:NEW" + n, gan: "77833200" + String(10000000 + n), type: json.gift_card?.type, state: "PENDING", balance_money: { amount: 0, currency: "USD" } };
+      madeCards.set(card.id, card); cardKeys.set(json.idempotency_key, card.id);
+      return res.end(JSON.stringify({ gift_card: card }));
+    }
+    if (req.method === "POST" && req.url === "/v2/gift-cards/activities") {   // ACTIVATE: only for a card that exists and an order that was paid
+      calls.giftActivate = (calls.giftActivate || 0) + 1;
+      if (state.failGiftCard === "activate") { res.statusCode = 500; return res.end(JSON.stringify({ errors: [{ code: "INTERNAL_SERVER_ERROR" }] })); }
+      const a = json.gift_card_activity || {}, card = madeCards.get(a.gift_card_id), order = orders.get(a.activate_activity_details?.order_id);
+      if (activityKeys.has(json.idempotency_key)) return res.end(JSON.stringify({ gift_card_activity: activityKeys.get(json.idempotency_key) }));
+      if (a.type !== "ACTIVATE" || !card || !order || !(order.net_amount_due_money?.amount === 0)) { res.statusCode = 400; return res.end(JSON.stringify({ errors: [{ category: "INVALID_REQUEST_ERROR", code: "INVALID_VALUE", detail: "card or paid order missing" }] })); }
+      card.state = "ACTIVE"; card.balance_money = { amount: order.total_money.amount, currency: "USD" };
+      const activity = { id: "ga:" + (activityKeys.size + 1), type: "ACTIVATE", gift_card_id: card.id, line_item_uid: a.activate_activity_details.line_item_uid };
+      activityKeys.set(json.idempotency_key, activity); activities.push(activity);
+      return res.end(JSON.stringify({ gift_card_activity: activity }));
+    }
     if (req.method === "POST" && req.url === "/v2/gift-cards/from-gan") {
       calls.giftcards = (calls.giftcards || 0) + 1;
       const cards = { "7783320001234567": { id: "gftc:1", gan: "7783320001234567", state: "ACTIVE", balance_money: { amount: 2550, currency: "USD" } }, "7783320009999999": { id: "gftc:2", gan: "7783320009999999", state: "DEACTIVATED", balance_money: { amount: 700, currency: "USD" } } };
-      const c = cards[json.gan];
+      const c = cards[json.gan] || [...madeCards.values()].find((x) => x.gan === json.gan);
       if (!c) { res.statusCode = 404; return res.end(JSON.stringify({ errors: [{ code: "NOT_FOUND", detail: "Gift card not found" }] })); }
       return res.end(JSON.stringify({ gift_card: c }));
     }
@@ -77,10 +98,10 @@ export async function startSquare() {
       res.statusCode = 404; return res.end(JSON.stringify({ errors: [{ code: "NOT_FOUND" }] }));
     }
     const got = /^\/v2\/orders\/(\w+)$/.exec(req.url);
-    if (req.method === "GET" && got && orders.has(got[1])) { const o = orders.get(got[1]); o.fulfillments[0].state = state.fulfillment; return res.end(JSON.stringify({ order: o })); }
+    if (req.method === "GET" && got && orders.has(got[1])) { const o = orders.get(got[1]); if (o.fulfillments[0]) o.fulfillments[0].state = state.fulfillment; return res.end(JSON.stringify({ order: o })); }
     res.statusCode = 404; res.end(JSON.stringify({ errors: [{ code: "NOT_FOUND" }] }));
   });
   await new Promise((r) => server.listen(0, r));
   server.unref();
-  return { url: `http://localhost:${server.address().port}`, calls, orders, accounts, payments, set: (f) => { state.fulfillment = f; }, loyalty: (on) => { state.loyalty = on; } };
+  return { url: `http://localhost:${server.address().port}`, calls, orders, accounts, payments, giftCards: madeCards, giftActivities: activities, failGiftCard: (mode) => { state.failGiftCard = mode; }, set: (f) => { state.fulfillment = f; }, loyalty: (on) => { state.loyalty = on; } };
 }

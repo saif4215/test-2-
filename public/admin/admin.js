@@ -54,7 +54,7 @@ const canManage = () => !!me?.canManageSite;
 function render() {
   app.replaceChildren();
   if (!me) return renderLogin();
-  const tabs = [["requests", "Requests"], ["menu", "Menu"], ["feedback", "Feedback"], ...(canManage() ? [["site", "Site info"], ["photos", "Photos"]] : []), ...(me.role === "owner" ? [["setup", "Setup"]] : [])];
+  const tabs = [["requests", "Requests"], ["menu", "Menu"], ["feedback", "Feedback"], ["gifts", "Gift cards"], ...(canManage() ? [["site", "Site info"], ["photos", "Photos"]] : []), ...(me.role === "owner" ? [["setup", "Setup"]] : [])];
   if (!tabs.some(([k]) => k === S.tab)) S.tab = "requests";
   const main = h("main", { id: "main" });
   app.append(
@@ -65,7 +65,7 @@ function render() {
     arrivalStrip(),
     main,
   );
-  ({ requests: viewRequests, menu: viewMenu, feedback: viewFeedback, site: viewSite, photos: viewPhotos, setup: viewSetup })[S.tab](main);
+  ({ requests: viewRequests, menu: viewMenu, feedback: viewFeedback, gifts: viewGifts, site: viewSite, photos: viewPhotos, setup: viewSetup })[S.tab](main);
 }
 
 /** "Busy? Pause pickup orders": one strip under the tabs on every page. Customers who try to order are told when to come back; it ends by itself. */
@@ -604,6 +604,7 @@ async function viewSetup(main) {
         check(true, "Requests are saved in the database.", ""),
         check(s.email, "Email alerts are on. New requests are emailed to you.", "Email alerts are off, so you only see requests when you open this page. To turn them on, run  npm run setup  on the computer that runs the server and say yes to email."),
         check(s.payOnline || s.square === "off", "Customers pay in the app (card, Apple Pay, Google Pay). Nothing to pay at the counter for app orders.", "Customers pay at the counter. To take payment in the app instead, add your Square Application ID: run  npm run setup  and answer the Application ID question (see DEPLOY.md, “Paying in the app”)."),
+        check(s.giftSales || !s.payOnline, "Gift cards can be bought in the app. Each sale is on the Gift cards tab.", "Customers cannot buy gift cards in the app. To turn that on (only after trying it in the Square Sandbox), add  GIFT_CARD_SALES=on  to the .env file. See DEPLOY.md, “Selling gift cards in the app”."),
         check(s.loyalty || s.square === "off", "Points are kept in Square Loyalty, tied to customers' phone numbers (earned on app orders and at the counter).", "Points are kept on each customer's phone. To keep them in Square instead (so they also count at the counter), turn on Square Loyalty in your Square account and make sure the access token may use Loyalty. Check with  npm run square-check."),
         check(s.email || s.webhook, "You are alerted when a request arrives.", "Nothing tells you when a request arrives. Turn on email alerts (see the line above)."),
         check(s.square !== "off", `App orders go into your Square (${s.square}).`, "Pickup orders are off, so customers can only send requests. To turn them on, run  npm run setup  and say yes to Square."),
@@ -630,6 +631,23 @@ async function viewFeedback(main) {
         f.comment ? h("p", { text: f.comment }) : h("p", { class: "hint", text: "No comment." }),
         h("p", { class: "hint", text: `${f.name || "A customer"} · order ${f.ref || "?"} · ${when(f.at)}` }),
         me.role === "owner" ? h("div", { class: "row end" }, h("button", { type: "button", class: "danger", text: "Delete", onclick: async () => { if (!confirm("Delete this rating?")) return; try { await api("DELETE", `feedback/${encodeURIComponent(f.orderId)}`); render(); } catch (err) { flash(main, err.message, "bad"); } } })) : null)));
+  } catch (err) { main.append(h("p", { class: "msg bad", text: err.message })); }
+}
+
+/* ---------- gift cards sold in the app ---------- */
+const dollarText = (cents) => "$" + (cents / 100).toFixed(2);
+async function viewGifts(main) {
+  try {
+    const r = await api("GET", "giftsales");
+    main.append(
+      h("div", { class: "card" }, h("h2", { text: r.count ? r.count + " gift " + (r.count === 1 ? "card" : "cards") + " sold in the app" : "No gift cards sold in the app yet" }),
+        h("p", { class: "hint", text: "Customers pay in the app and the card is made and activated in your Square straight away. Only the last 4 digits of each card are kept here. If a customer paid but the card could not be finished, it shows below in red and you are alerted: finish it in your Square Dashboard, or refund the payment." })),
+      ...(r.attention ? [h("p", { class: "msg bad", text: r.attention + (r.attention === 1 ? " card needs" : " cards need") + " your attention." })] : []),
+      ...r.items.map((g) => h("div", { class: "card" },
+        h("div", { class: "row" }, h("b", { class: "grow", text: dollarText(g.amountCents) + "  ·  " + g.name }), h("span", { class: "badge " + (g.status === "needs_attention" ? "bad" : "ok"), text: g.status === "needs_attention" ? "Needs attention" : "Delivered" })),
+        h("p", { class: "hint", text: when(g.at) + " · " + g.phone + (g.gan4 ? " · card ends " + g.gan4 : "") + (g.recipientName ? " · for " + g.recipientName : "") + (g.emailed ? " · emailed to them" : "") }),
+        g.status === "needs_attention" ? h("p", { class: "msg bad", text: "The customer paid but the card was not finished (" + (g.why || "Square error") + "). Square order " + g.orderId + "." }) : null,
+        g.message ? h("p", { text: "“" + g.message + "”" }) : null)));
   } catch (err) { main.append(h("p", { class: "msg bad", text: err.message })); }
 }
 

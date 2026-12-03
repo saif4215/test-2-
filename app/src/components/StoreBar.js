@@ -24,7 +24,7 @@ export function StoreBar({ style, compact }) {
   }
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push("/contact")}
-      style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", paddingVertical: 12, paddingHorizontal: 14, opacity: pressed ? 0.92 : 1 }, shadow, style]}>
+      style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.edge, paddingVertical: 12, paddingHorizontal: 14, opacity: pressed ? 0.92 : 1 }, shadow, style]}>
       <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.goldSoft, alignItems: "center", justifyContent: "center" }}><Ionicons name="storefront-outline" size={21} color={colors.goldText} /></View>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
         <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1.5, textTransform: "uppercase", color: colors.goldText }}>Pickup at {business.name}</Text>

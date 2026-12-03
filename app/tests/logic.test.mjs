@@ -814,7 +814,7 @@ test("Settings choices: only known values are accepted, anything else falls back
   assert.equal(cleanPref("menuLayout", "list"), "list");
   assert.equal(cleanPref("menuLayout", "grid"), "swipe");
   assert.equal(cleanPref("nonsense", "x"), undefined);
-  assert.deepEqual(DEFAULTS, { appearance: "auto", menuLayout: "swipe" });
+  assert.deepEqual(DEFAULTS, { appearance: "auto", menuLayout: "swipe", contrast: "normal", textScale: "normal", lang: "auto" });
 });
 
 test("how the café takes payment is read safely from the server's settings", () => {
@@ -928,4 +928,226 @@ test("the spotlight shows only what the café chose: New and Seasonal first, the
   assert.deepEqual(spotlightItems(menu, 2).map((i) => i.id), ["c", "b"]);
   assert.deepEqual(spotlightItems({ groups: { X: { Y: [{ id: "z", name: "Z", cents: 100 }] } } }), []);   // nothing chosen: nothing shown
   assert.deepEqual(spotlightItems(undefined), []);
+});
+
+// ── easier to read: text size and high contrast ────────────────────────────────────────────────────
+import { textFactor, scaleTextStyle, TEXT_FACTORS } from "../src/lib/prefs-util.js";
+import { paletteFor } from "../src/palettes.js";
+
+const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+test("text size and contrast are only ever one of the known choices", () => {
+  assert.equal(cleanPref("textScale", "xlarge"), "xlarge");
+  assert.equal(cleanPref("textScale", "huge"), "normal");
+  assert.equal(cleanPref("contrast", "high"), "high");
+  assert.equal(cleanPref("contrast", "<script>"), "normal");
+  assert.equal(DEFAULTS.textScale, "normal");
+  assert.equal(DEFAULTS.contrast, "normal");
+});
+
+test("bigger text multiplies the size and the line height, and nothing else", () => {
+  assert.equal(textFactor("normal"), 1);
+  assert.equal(textFactor("nonsense"), 1);
+  assert.ok(TEXT_FACTORS.large > 1 && TEXT_FACTORS.xlarge > TEXT_FACTORS.large);
+  const s = { fontSize: 16, lineHeight: 24, color: "#000", fontWeight: "700" };
+  assert.deepEqual(scaleTextStyle(s, 1), s);               // normal size: the very same style
+  const big = scaleTextStyle(s, 1.25);
+  assert.equal(big.fontSize, 20);
+  assert.equal(big.lineHeight, 30);
+  assert.equal(big.color, "#000");
+  assert.equal(big.fontWeight, "700");
+  assert.equal(scaleTextStyle({ color: "red" }, 1.3).fontSize, 18.2);   // no size given: the usual 14, scaled
+  assert.equal("lineHeight" in scaleTextStyle({ fontSize: 10 }, 1.3), false);
+  assert.equal(scaleTextStyle(undefined, 1.3), undefined);
+});
+
+test("high contrast really is higher: the main and quiet text reach 7 to 1 on every background, in both looks", () => {
+  for (const look of ["light", "dark"]) {
+    const hi = paletteFor(look, true), norm = paletteFor(look, false);
+    for (const bg of ["bg", "surface", "tint", "goldSoft"]) {
+      for (const fg of ["ink", "muted", "goldText"]) assert.ok(ratio(hi[fg], hi[bg]) >= 7, `${look} high: ${fg} on ${bg} is ${ratio(hi[fg], hi[bg]).toFixed(1)}`);
+      assert.ok(ratio(hi.ink, hi[bg]) >= ratio(norm.ink, norm[bg]), `${look}: high contrast never lowers the main text`);
+    }
+    assert.ok(ratio(hi.outline, hi.surface) >= 4.5, `${look} high: borders are firm (${ratio(hi.outline, hi.surface).toFixed(1)})`);
+    assert.ok(ratio(hi.danger, hi.bg) >= 4.5 && ratio(hi.success, hi.bg) >= 4.5, `${look} high: error and success colours are readable`);
+  }
+});
+
+test("the normal look keeps readable text too (4.5 to 1 for the main and quiet text)", () => {
+  for (const look of ["light", "dark"]) {
+    const p = paletteFor(look, false);
+    for (const fg of ["ink", "muted"]) assert.ok(ratio(p[fg], p.bg) >= 4.5, `${look}: ${fg} on bg is ${ratio(p[fg], p.bg).toFixed(1)}`);
+  }
+});
+
+// ── your usual, by the time of day; combos ────────────────────────────────────────────────────────────
+import { usualForNow, daypartOf } from "../src/lib/perks-util.js";
+import { addCombo as addComboTo, removeCombo as removeComboFrom, readCombos, MAX_COMBOS } from "../src/lib/memory-util.js";
+
+test("the part of the day", () => {
+  const at = (h) => new Date(2026, 11, 3, h, 30).getTime();
+  assert.equal(daypartOf(at(7)).id, "morning");
+  assert.equal(daypartOf(at(11)).id, "midday");
+  assert.equal(daypartOf(at(16)).id, "afternoon");
+  assert.equal(daypartOf(at(22)).id, "evening");
+  assert.equal(daypartOf(at(3)).id, "evening");
+  assert.match(daypartOf(at(8)).title, /morning/);
+});
+
+test("your usual is what you order at this time of day, the same way, at least twice", () => {
+  const day = (d, h) => new Date(2026, 10, d, h, 15).getTime();
+  const latte = { id: "latte", qty: 1, choice: { size: "Large", picks: { temp: ["Hot"] } } };
+  const history = [
+    { at: day(28, 8), lines: [latte, { id: "bagel", qty: 1 }] },
+    { at: day(27, 14), lines: [{ id: "wrap", qty: 1 }] },
+    { at: day(21, 8), lines: [latte] },
+    { at: day(14, 9), lines: [{ id: "latte", qty: 1, choice: { size: "Small", picks: { temp: ["Iced"] } } }] },
+  ];
+  const now = day(30, 8);   // a morning
+  const u = usualForNow(history, now);
+  assert.equal(u.id, "latte");
+  assert.deepEqual(u.choice, latte.choice);   // the Large hot one: it was ordered twice, the small iced one only once
+  assert.equal(u.count, 2);
+  assert.equal(u.part.id, "morning");
+  assert.equal(usualForNow(history, day(30, 14)), null);   // at lunch the wrap was ordered only once
+  assert.equal(usualForNow(history, day(30, 20)), null);
+  assert.equal(usualForNow([], now), null);
+  assert.equal(usualForNow(undefined, now), null);
+  assert.equal(usualForNow(history, now, 3), null);        // asking for three times
+  assert.equal(usualForNow([{ at: day(28, 8), lines: [latte, latte] }, { at: day(21, 8), lines: [{ id: "bagel", qty: 1 }] }], now), null);   // twice in one order is one time
+  assert.equal(usualForNow([{ at: "x", lines: [latte] }, null, { at: day(1, 8) }], now), null);
+});
+
+test("combos need two different items, keep what was chosen, and replace one with the same name", () => {
+  const lines = [{ id: "latte", qty: 1, choice: { size: "Large", picks: { temp: ["Hot"] } } }, { id: "croissant", qty: 2 }];
+  let list = addComboTo([], { name: "  Morning combo ", lines }, () => "a1");
+  assert.equal(list.length, 1);
+  assert.equal(list[0].name, "Morning combo");
+  assert.deepEqual(list[0].lines[0].choice, { size: "Large", picks: { temp: ["Hot"] } });
+  assert.equal(list[0].lines[1].qty, 2);
+  assert.deepEqual(addComboTo([], { name: "x", lines: [lines[0]] }), []);   // one item is not a combo
+  assert.deepEqual(addComboTo([], { name: "x", lines: [lines[0], { id: "", qty: 1 }, { id: "z", qty: 0 }] }), []);
+  assert.equal(addComboTo([], { name: "", lines }, () => "b")[0].name, "My combo");
+  list = addComboTo(list, { name: "morning COMBO", lines }, () => "a2");
+  assert.equal(list.length, 1);   // the same name (any capitals) replaces the old one
+  assert.equal(list[0].id, "a2");
+  for (let i = 0; i < 10; i++) list = addComboTo(list, { name: `c${i}`, lines }, () => `i${i}`);
+  assert.equal(list.length, MAX_COMBOS);
+  assert.equal(list[0].name, "c9");
+  assert.equal(removeComboFrom(list, "i9").length, MAX_COMBOS - 1);
+  assert.equal(addComboTo([], { name: "q", lines: [{ id: "a", qty: 99 }, { id: "b", qty: 1 }] })[0].lines[0].qty, 20);   // never more than the server takes
+});
+
+test("saved combos are read back safely", () => {
+  assert.deepEqual(readCombos("nope"), []);
+  assert.deepEqual(readCombos(null), []);
+  const good = { id: "k", name: "Lunch", lines: [{ id: "a", qty: 1 }, { id: "b", qty: 1 }] };
+  assert.equal(readCombos([good, { id: "x", name: "one", lines: [{ id: "a", qty: 1 }] }, null, { name: "no id", lines: good.lines }]).length, 1);
+  assert.equal(readCombos([{ ...good, name: 5 }])[0].name, "My combo");
+});
+
+// ── languages ──────────────────────────────────────────────────────────────────────────────────────
+import { translate, translateChildren, resolveLang, isRtl, LANGS } from "../src/lib/i18n.js";
+import es from "../src/lib/strings/es.js";
+import ar from "../src/lib/strings/ar.js";
+import bn from "../src/lib/strings/bn.js";
+
+const holesOf = (s) => (s.match(/\{\w+\}/g) || []).sort().join(",");
+
+test("every language has the same lines, none empty, with the same {holes}", () => {
+  const keys = Object.keys(es).sort();
+  assert.ok(keys.length > 250, `there are ${keys.length} lines`);
+  for (const [name, d] of [["ar", ar], ["bn", bn]]) assert.deepEqual(Object.keys(d).sort(), keys, `${name} has exactly the lines Spanish has`);
+  for (const [name, d] of [["es", es], ["ar", ar], ["bn", bn]]) {
+    for (const k of keys) {
+      assert.ok(typeof d[k] === "string" && d[k].trim().length > 0, `${name}: "${k}" is empty`);
+      assert.equal(holesOf(d[k]), holesOf(k), `${name}: "${k}" must keep its {holes}`);
+    }
+  }
+});
+
+test("each list is really in its language's script", () => {
+  const sample = ["Settings", "Place order for pickup", "My order", "Ready for pickup", "Add to my order"];
+  for (const k of sample) {
+    assert.match(ar[k], /[؀-ۿ]/, `Arabic for ${k}`);
+    assert.match(bn[k], /[ঀ-৿]/, `Bengali for ${k}`);
+    assert.doesNotMatch(es[k], /[؀-ۿঀ-৿]/, `Spanish for ${k}`);
+  }
+  assert.equal(es["Menu"], "Menú");
+});
+
+test("translating swaps whole lines, fills {holes}, keeps spaces, and leaves what it does not know", () => {
+  assert.equal(translate(es, "Settings"), "Ajustes");
+  assert.equal(translate(es, "  Settings "), "  Ajustes ");                    // the spaces around it stay
+  assert.equal(translate(es, "Pay $4.50"), "Pagar $4.50");                     // a {hole} filled with what was there
+  assert.equal(translate(es, "Good evening, Sam"), "Buenas noches, Sam");
+  assert.equal(translate(es, "Estimated tax (8.875%)"), "Impuesto estimado (8.875%)");
+  assert.equal(translate(es, "Something the list has never seen"), "Something the list has never seen");
+  assert.equal(translate(es, "Lemonade"), "Lemonade");                         // the café's own item names are never touched
+  assert.equal(translate(es, ""), "");
+  assert.equal(translate(es, "   "), "   ");
+  assert.equal(translate(null, "Settings"), "Settings");                       // English: no list
+  assert.equal(translate(es, 42), 42);
+  assert.equal(translate(ar, "Pay $4.50"), "ادفع $4.50");
+  assert.equal(translate(bn, "Pay $4.50"), "$4.50 পরিশোধ করুন");
+  // the most specific pattern wins, and what fills a hole is translated too
+  assert.equal(translate(es, "Earn 1 point for every $1 on orders you pick up, counted from the café's own order. Your points are kept on this phone."), "Gana 1 punto por cada $1 en los pedidos que recoges, según el pedido del café. Tus puntos se guardan en este teléfono.");
+  assert.equal(translate(es, "Use: A free drink (100 points)"), "Usar: A free drink (100 puntos)");
+});
+
+test("the words inside a Text are translated whether they come as one piece or several", () => {
+  assert.equal(translateChildren(es, "Home"), "Inicio");
+  assert.equal(translateChildren(es, ["Estimated tax (", 8.875, "%)"]), "Impuesto estimado (8.875%)");   // pieces that are all text are joined first
+  assert.equal(translateChildren(es, ["Thank you, ", "Sam", ". ", "Check back here to see when it's ready."]), "Gracias, Sam. Vuelve aquí para ver cuándo está listo.");
+  assert.equal(translateChildren(es, ["Unknown ", "words"]).join ? translateChildren(es, ["Unknown ", "words"]).join("") : "", "Unknown words");   // nothing known: untouched
+  const el = { type: "span" };
+  assert.deepEqual(translateChildren(es, [el, " in a row"]), [el, " seguidas"]);   // a piece next to other Text is translated on its own
+  assert.equal(translateChildren(es, undefined), undefined);
+  assert.deepEqual(translateChildren(es, []), []);
+});
+
+test("the language comes from Settings, or from the phone when it says automatic", () => {
+  assert.equal(resolveLang("es", "en-US"), "es");
+  assert.equal(resolveLang("auto", "es-MX"), "es");
+  assert.equal(resolveLang("auto", "ar-EG"), "ar");
+  assert.equal(resolveLang("auto", "bn-BD"), "bn");
+  assert.equal(resolveLang("auto", "fr-FR"), "en");       // a language the app does not have
+  assert.equal(resolveLang("auto", ""), "en");
+  assert.equal(resolveLang(undefined, undefined), "en");
+  assert.equal(resolveLang("klingon", "es"), "es");       // a bad saved value falls back to the phone's language
+  assert.equal(isRtl("ar"), true);
+  assert.equal(isRtl("es"), false);
+  assert.equal(isRtl("en"), false);
+  assert.deepEqual(LANGS.map((l) => l.id), ["en", "es", "ar", "bn"]);
+  assert.equal(cleanPref("lang", "es"), "es");
+  assert.equal(cleanPref("lang", "xx"), "auto");
+});
+
+// ── gift cards bought in the app ───────────────────────────────────────────────────────────────────
+import { readGiftSales, giftAmount } from "../src/lib/order-util.js";
+
+test("the gift card amounts come only from what the server offers", () => {
+  assert.deepEqual(readGiftSales({ amounts: [1000, 2500, 5000, 10000], min: 500, max: 20000 }), { amounts: [1000, 2500, 5000, 10000], min: 500, max: 20000 });
+  assert.equal(readGiftSales(undefined), null);
+  assert.equal(readGiftSales({}), null);
+  assert.equal(readGiftSales({ amounts: [] }), null);
+  assert.deepEqual(readGiftSales({ amounts: [1000, 1050, "x", 99999999, 50, 2500] }).amounts, [1000, 2500]);   // not whole dollars, not numbers, too big or too small: dropped
+  assert.equal(readGiftSales({ amounts: Array.from({ length: 20 }, (_, i) => 1000 + i * 100) }).amounts.length, 6);
+});
+
+test("a typed gift card amount is whole dollars inside the limits", () => {
+  assert.deepEqual(giftAmount(2500, ""), { cents: 2500, error: "" });
+  assert.equal(giftAmount(2550, "").error, "Choose an amount.");
+  assert.deepEqual(giftAmount("custom", "30"), { cents: 3000, error: "" });
+  assert.deepEqual(giftAmount("custom", " $1,5 "), { cents: 1500, error: "" });
+  assert.deepEqual(giftAmount("custom", ""), { cents: 0, error: "" });
+  assert.match(giftAmount("custom", "2.50").error, /whole dollars/);
+  assert.match(giftAmount("custom", "abc").error, /whole dollars/);
+  assert.match(giftAmount("custom", "4").error, /smallest gift card is \$5/);
+  assert.match(giftAmount("custom", "500").error, /biggest gift card is \$200/);
+  assert.deepEqual(giftAmount("custom", "5"), { cents: 500, error: "" });
+  assert.deepEqual(giftAmount("custom", "200"), { cents: 20000, error: "" });
+  assert.deepEqual(giftAmount("custom", "10", { min: 1000, max: 5000 }), { cents: 1000, error: "" });
+  assert.match(giftAmount("custom", "5", { min: 1000, max: 5000 }).error, /smallest/);
 });

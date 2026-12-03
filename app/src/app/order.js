@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { PayForm } from "../components/PayForm";
+import { SaveCombo } from "../components/Combos";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Body, Button, Card, Chip, ClosedNotice, Disclosure, Field, FormGroup, H1, Small } from "../components/ui";
@@ -231,6 +232,7 @@ export default function MyOrder() {
                 <Button title="Order pickup on Square Online" variant="primary" icon="open-outline" href={business.orderUrl} onPress={sent} />
               </>
             )}
+            <SaveCombo entries={order.entries} />
             {asking ? (
               <Card style={{ padding: 14, gap: 10 }}>
                 <Text style={{ fontSize: 15, fontWeight: "800", color: colors.ink }}>Remove everything from your order?</Text>

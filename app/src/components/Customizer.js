@@ -86,7 +86,7 @@ export function Customizer({ item }) {
         {touched ? <Pressable accessibilityRole="button" accessibilityLabel="Clear my choices" onPress={() => order.resetCustom(item.id)} hitSlop={8}><Text style={{ color: colors.goldText, fontWeight: "800", fontSize: 15 }}>Clear</Text></Pressable> : null}
       </View>
       {(item.sizes && item.sizes.length > 1) || upFront.length ? (
-        <View style={[{ backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", padding: 16, gap: 18 }, shadow]}>
+        <View style={[{ backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: colors.edge, padding: 16, gap: 18 }, shadow]}>
           {item.sizes && item.sizes.length > 1 ? <Panel title="Size" value={r.size}><Sizes item={item} value={r.size} onChange={(name) => order.chooseSize(item.id, name)} /></Panel> : null}
           {upFront.map((s) => renderSet(s, false))}
         </View>
@@ -96,7 +96,7 @@ export function Customizer({ item }) {
           {rest.map((s) => renderSet(s, true))}
         </Disclosure>
       ) : (
-        <View style={[{ backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: "rgba(36,26,18,0.06)", padding: 16, gap: 18 }, shadow]}>{rest.map((s) => renderSet(s, false))}</View>
+        <View style={[{ backgroundColor: colors.surface, borderRadius: 22, borderWidth: 1, borderColor: colors.edge, padding: 16, gap: 18 }, shadow]}>{rest.map((s) => renderSet(s, false))}</View>
       )) : null}
       {summary ? (
         <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", backgroundColor: colors.goldSoft, borderRadius: 18, padding: 14 }}>

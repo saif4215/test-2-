@@ -27,6 +27,7 @@ import { basicAnswer } from "./lib/answers.mjs";
 import { loadDotEnv } from "./lib/env.mjs";
 import { scheduleBackups } from "./lib/backup.mjs";
 import * as loyalty from "./lib/square-loyalty.mjs";
+import { giftEmail, sendGiftEmail, attentionRecord } from "./lib/giftsale.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, "public");
@@ -109,6 +110,28 @@ export function parseOrder(body, menu, maxCents = 30000) {
   const tipCents = body.tipCents == null ? 0 : body.tipCents;
   if (!Number.isInteger(tipCents) || tipCents < 0 || tipCents > Math.min(20000, Math.max(subtotal, 500))) bad("Choose a tip amount that is not more than the order.");
   return { lines, name, note, phone: normalizePhone(body.phone), key: body.idempotencyKey, pickupAt, tipCents };
+}
+
+/** The amounts a gift card can be sold for, in cents: whole dollars from $5 to $200. */
+export const GIFT_MIN_CENTS = 500, GIFT_MAX_CENTS = 20000, GIFT_AMOUNTS = [1000, 2500, 5000, 10000];
+
+/** Validate a gift card purchase and return clean values. The amount is checked here and again against what Square says the order is. Throws HttpError(400). */
+export function parseGiftSale(body) {
+  const bad = (m) => { throw new HttpError(400, m); };
+  if (!body || typeof body !== "object") bad("Invalid request.");
+  const amountCents = body.amountCents;
+  if (!Number.isInteger(amountCents) || amountCents < GIFT_MIN_CENTS || amountCents > GIFT_MAX_CENTS || amountCents % 100 !== 0) bad("Choose an amount from $5 to $200, in whole dollars.");
+  const clean = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const name = clean(body.name, 60);
+  if (!name) bad("Enter your name.");
+  const recipientName = clean(body.recipientName, 60);
+  const recipientEmail = clean(body.recipientEmail, 120).toLowerCase();
+  if (recipientEmail && !/^[^\s@<>"']{1,64}@[^\s@<>"']{1,100}\.[^\s@<>"']{2,}$/.test(recipientEmail)) bad("That email address doesn't look right. Check it, or leave it empty.");
+  const message = clean(body.message, 200);
+  if (typeof body.idempotencyKey !== "string" || !/^[A-Za-z0-9-]{16,36}$/.test(body.idempotencyKey)) bad("Invalid request.");
+  const paymentToken = typeof body.paymentToken === "string" ? body.paymentToken : "";
+  if (!/^[A-Za-z0-9:_-]{8,300}$/.test(paymentToken)) throw new HttpError(400, "Payment is required. Enter your card, or use Apple Pay or Google Pay.", { needsPayment: true });
+  return { amountCents, name, phone: normalizePhone(body.phone), recipientName, recipientEmail, message, key: body.idempotencyKey, paymentToken };
 }
 
 export function createServer(env = process.env) {
@@ -268,6 +291,62 @@ export function createServer(env = process.env) {
     }
   }
 
+  /* ---- gift cards sold in the app: Square order with a gift card line, the customer's payment, then the card is created and activated for that order ---- */
+  // Off unless the café switches it on (GIFT_CARD_SALES=on) AND takes payment in the app: a gift card is only ever sold for a payment that went through.
+  const giftSalesOn = payOnline && env.GIFT_CARD_SALES === "on";
+  const giftSales = () => (db && db.kvGet("giftSales")?.value) || [];
+  const saveGiftSale = (entry) => { if (db) db.kvSet("giftSales", [entry, ...giftSales().filter((e) => e.orderId !== entry.orderId)].slice(0, 200), "customer"); };
+  const squareWhy = (err) => (err instanceof SquareError ? `${err.status} ${err.errors[0]?.code || ""}`.trim() : err.message);
+
+  async function sellGiftCard(body) {
+    const g = parseGiftSale(body);
+    const ref = "GC" + orderRef(g.key);
+    let created;
+    try {
+      created = (await square("POST", "/v2/orders", { idempotency_key: g.key, order: { location_id: cfg.locationId, reference_id: ref, source: { name: APP_SOURCE }, line_items: [{ item_type: "GIFT_CARD", name: "Maruf Cafe gift card", quantity: "1", base_price_money: { amount: g.amountCents, currency: "USD" } }] } })).order;
+    } catch (err) {
+      console.error("Gift card order failed:", squareWhy(err));
+      throw new HttpError(502, "We couldn't start your gift card. Please try again, or call us.", { retry: true });
+    }
+    if (created.total_money?.amount !== g.amountCents) { await cancelUnpaid(created); throw new HttpError(502, "We couldn't work out the total for your gift card. Please try again, or call us.", { retry: true, newKey: true }); }   // a gift card has no tax: if Square says otherwise, nothing is charged
+    try {
+      await square("POST", "/v2/payments", { idempotency_key: `pay-${g.key}`.slice(0, 45), source_id: g.paymentToken, autocomplete: true, location_id: cfg.locationId, order_id: created.id, reference_id: ref, amount_money: { amount: g.amountCents, currency: "USD" } });
+    } catch (err) {
+      if (err instanceof SquareError && err.errors.some((e) => e.code === "IDEMPOTENCY_KEY_REUSED")) {   // paid on an earlier try: if it really is paid, carry on to the card
+        let again = null;
+        try { again = (await square("GET", `/v2/orders/${encodeURIComponent(created.id)}`)).order; } catch { /* unknown */ }
+        if (!alreadyPaid(again)) throw new HttpError(402, "We couldn't take that payment. Please try again.", { payment: "failed", newKey: true });
+      } else if (err instanceof SquareError) {
+        console.error("Gift card payment refused:", squareWhy(err));
+        await cancelUnpaid(created);
+        throw new HttpError(402, paymentMessage(err), { payment: "failed", newKey: true });
+      } else {
+        console.error("Gift card payment: no answer:", err.message);   // it may or may not have been charged: trying again with the same key never charges twice
+        throw new HttpError(502, "We couldn't confirm your payment. Please check with the café before paying again, or try again: you will not be charged twice.", { retry: true });
+      }
+    }
+    // Paid. From here the customer must never be told it failed: the card is finished, or the café is told to finish it.
+    const at = new Date().toISOString();
+    const entry = { at, amountCents: g.amountCents, name: g.name, phone: g.phone, recipientName: g.recipientName, recipientEmail: g.recipientEmail, message: g.message, orderId: created.id, status: "delivered", emailed: false };
+    let card;
+    try {
+      card = (await square("POST", "/v2/gift-cards", { idempotency_key: `gc-${g.key}`.slice(0, 45), location_id: cfg.locationId, gift_card: { type: "DIGITAL" } })).gift_card;
+      const uid = created.line_items?.[0]?.uid;
+      await square("POST", "/v2/gift-cards/activities", { idempotency_key: `ga-${g.key}`.slice(0, 45), gift_card_activity: { type: "ACTIVATE", location_id: cfg.locationId, gift_card_id: card.id, activate_activity_details: { order_id: created.id, ...(uid ? { line_item_uid: uid } : {}) } } });
+      if (!card.gan) throw new Error("Square gave no card number.");
+    } catch (err) {
+      const why = squareWhy(err);
+      console.error("Gift card paid but not finished:", why);
+      saveGiftSale({ ...entry, status: "needs_attention", why, ...(card?.id ? { cardId: card.id } : {}) });
+      notifyOwner(env, attentionRecord({ id: `giftcard-${created.id}`.slice(0, 60), at, amountCents: g.amountCents, name: g.name, phone: g.phone, orderId: created.id, why }), { problem: "Problem", customer: "Customer", phone: "Phone", squareOrder: "Square order", whatToDo: "What to do" }).catch(() => {});
+      return { ok: true, paid: true, delivered: false, amountCents: g.amountCents, orderId: created.id };
+    }
+    const business = getContent().business;
+    if (g.recipientEmail) entry.emailed = await sendGiftEmail(env, g.recipientEmail, giftEmail({ cafeName: business.name || "Maruf Cafe", buyerName: g.name, recipientName: g.recipientName, amountCents: g.amountCents, gan: card.gan, message: g.message, address: (business.address || []).join(", ") }));
+    saveGiftSale({ ...entry, cardId: card.id, gan4: String(card.gan).slice(-4) });
+    return { ok: true, paid: true, delivered: true, amountCents: g.amountCents, orderId: created.id, gan: card.gan, emailed: entry.emailed };
+  }
+
   /** Where an order stands in the café, for the customer's confirmation screen. Only orders the app placed can be looked up. */
   /* ---- Square Loyalty: points kept in the café's Square, tied to the customer's phone number ---- */
   let loyaltyCache = { at: 0, program: null };
@@ -408,6 +487,7 @@ export function createServer(env = process.env) {
   const rateMax = Number(env.RATE_LIMIT_PER_MIN) || 10;
   const inquiryMax = Number(env.INQUIRY_RATE_LIMIT_PER_MIN) || 5;
   const orderMax = Number(env.ORDER_RATE_LIMIT_PER_MIN) || 5;
+  const giftMax = Number(env.GIFT_RATE_LIMIT_PER_MIN) || 6;   // gift card purchases per connection per minute
   const hits = new Map();
   function limited(bucket, ip, max) {
     const k = `${bucket}:${ip}`, now = Date.now(), recent = (hits.get(k) || []).filter((t) => now - t < 60000);
@@ -553,6 +633,10 @@ export function createServer(env = process.env) {
     }
     { const del = /^feedback\/([A-Za-z0-9_-]{8,64})$/.exec(route);
       if (del && method === "DELETE") { ownerOnly(); if (db) db.kvSet("feedback", feedbackList().filter((f) => f.orderId !== del[1]), who); db.audit(who, "feedback.delete"); return out(200, { ok: true }); } }
+    if (route === "giftsales" && method === "GET") {
+      const items = giftSales();
+      return out(200, { ok: true, count: items.length, attention: items.filter((e) => e.status === "needs_attention").length, items: items.slice(0, 100) });
+    }
     if (route === "arrivals" && method === "GET") return out(200, { ok: true, arrivals: arrivals().map(({ orderId, ref, name, at }) => ({ orderId, ref, name, at })) });
     { const gone = /^arrivals\/([A-Za-z0-9_-]{8,64})$/.exec(route);
       if (gone && method === "DELETE") { if (db) db.kvSet("arrivals", arrivals().filter((a) => a.orderId !== gone[1]), who); return out(200, { ok: true }); } }
@@ -617,7 +701,7 @@ export function createServer(env = process.env) {
       return out(200, {
         ok: true, assistant: assistantOn,
         email: !!(env.RESEND_API_KEY && env.NOTIFY_EMAIL), webhook: !!env.INQUIRY_WEBHOOK_URL, storage: true,
-        square: enabled ? cfg.environment : "off", loyalty: !!(await loyaltyProgram()), payOnline, squareMenu: await squareMenuStatus(), publicUrl: !!publicUrl, staffAccount: !!env.STAFF_PASSWORD && env.STAFF_PASSWORD.length >= 10,
+        square: enabled ? cfg.environment : "off", loyalty: !!(await loyaltyProgram()), payOnline, giftSales: giftSalesOn, squareMenu: await squareMenuStatus(), publicUrl: !!publicUrl, staffAccount: !!env.STAFF_PASSWORD && env.STAFF_PASSWORD.length >= 10,
         staffCanEditSite: env.STAFF_CAN_EDIT_SITE === "1", warnings: auth.warnings, counts: db.counts(),
       });
     }
@@ -647,14 +731,14 @@ export function createServer(env = process.env) {
       const url = new URL(req.url, "http://localhost");
       const ip = clientIp(req);
       const p = url.pathname;
-      cors = p === "/api/inquiry" || p === "/api/config" || p === "/api/giftcard/balance" || p === "/api/loyalty/lookup" || p === "/api/order" || p.startsWith("/api/order/") || p === "/api/assistant" || p === "/menu.json" || p === "/content.json" || p.startsWith("/uploads/");
+      cors = p === "/api/inquiry" || p === "/api/config" || p === "/api/giftcard/balance" || p === "/api/giftcard/buy" || p === "/api/loyalty/lookup" || p === "/api/order" || p.startsWith("/api/order/") || p === "/api/assistant" || p === "/menu.json" || p === "/content.json" || p.startsWith("/uploads/");
       if (cors && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Origin": allowOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" });
         return res.end();
       }
       if (p === "/api/config" && req.method === "GET") {
         const prog = enabled ? await loyaltyProgram() : null;
-        return send(res, 200, enabled ? { enabled, environment: cfg.environment, taxPercent: cfg.taxPercent, maxOrderCents, pickup: { minMinutes: pickupMinMinutes, step: 15 }, pointsPerDollar, tips: tipsOn, ...(payOnline ? { payments: { applicationId: env.SQUARE_APPLICATION_ID, locationId: cfg.locationId, environment: cfg.environment } } : {}), giftCards: env.GIFT_CARDS !== "off", ...(prog ? { loyalty: { tiers: loyalty.tiersOf(prog) } } : {}), ...(pausedUntil() ? { pausedUntil: pausedUntil().toISOString() } : {}) } : { enabled: false }, { cors: true });
+        return send(res, 200, enabled ? { enabled, environment: cfg.environment, taxPercent: cfg.taxPercent, maxOrderCents, pickup: { minMinutes: pickupMinMinutes, step: 15 }, pointsPerDollar, tips: tipsOn, ...(payOnline ? { payments: { applicationId: env.SQUARE_APPLICATION_ID, locationId: cfg.locationId, environment: cfg.environment } } : {}), giftCards: env.GIFT_CARDS !== "off", ...(giftSalesOn ? { giftCardSales: { amounts: GIFT_AMOUNTS, min: GIFT_MIN_CENTS, max: GIFT_MAX_CENTS } } : {}), ...(prog ? { loyalty: { tiers: loyalty.tiersOf(prog) } } : {}), ...(pausedUntil() ? { pausedUntil: pausedUntil().toISOString() } : {}) } : { enabled: false }, { cors: true });
       }
       if (p === "/.well-known/apple-developer-merchantid-domain-association") {   // Apple Pay on the web: the file Square gives you, kept in the data folder
         const file = path.join(dataDir, "apple-pay-domain-association");
@@ -674,6 +758,12 @@ export function createServer(env = process.env) {
           if (err instanceof SquareError && (err.status === 404 || err.status === 400)) throw new HttpError(404, "We couldn't find that gift card. Check the number and try again.");
           throw new HttpError(502, "We can't check gift cards right now. Please try again in a bit.");
         }
+      }
+      if (p === "/api/giftcard/buy") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+        if (!giftSalesOn) throw new HttpError(404, "Gift cards can't be bought in the app right now.");
+        if (limited("giftbuy", ip, giftMax)) throw new HttpError(429, "Too many tries. Wait a minute and try again.");
+        return send(res, 200, await sellGiftCard(await readBody(req, 4000)), { cors: true });
       }
       if (p === "/api/loyalty/lookup") {
         if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");

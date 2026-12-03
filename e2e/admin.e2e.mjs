@@ -200,7 +200,7 @@ await site.post({ type: "event", fields: goodEvent() });
   await s.p.getByRole("button", { name: "Sign in" }).click();
   await s.p.getByRole("button", { name: /Sam Lee/ }).first().waitFor();
   const tabs = await s.p.$$eval(".tabs button", (b) => b.map((x) => x.textContent));
-  ok(tabs.join() === "Requests,Menu,Feedback", "staff see Requests, Menu and Feedback only: " + tabs.join());
+  ok(tabs.join() === "Requests,Menu,Feedback,Gift cards", "staff see Requests, Menu, Feedback and Gift cards only: " + tabs.join());
   await s.ctx.close();
 }
 

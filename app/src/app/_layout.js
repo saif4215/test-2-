@@ -11,15 +11,25 @@ import { MemoryProvider } from "../lib/memory";
 import { OrderProvider } from "../lib/order";
 import { SiteProvider } from "../lib/site";
 import { usePrefs } from "../lib/prefs";
+import { installTextPatch, setDictionary, setTextScale } from "../lib/textpatch";
+import { isRtl, resolveLang } from "../lib/i18n";
+import { DICTIONARIES } from "../lib/strings";
 import { applyScheme, colors, isDark } from "../theme";
+
+installTextPatch();
 
 export default function RootLayout() {
   // The headings use DM Serif Display. Wait for it (briefly) so text does not jump when it arrives; if it never loads, carry on with the fallback.
   // Follow the phone's light or dark setting. The colours are switched before anything draws; when the phone changes look while the app is open, the new look rides along with the site data so every screen draws again (nothing is reloaded, so the order and the screen you are on stay).
-  const { appearance } = usePrefs();
+  const { appearance, contrast, textScale, lang: langPref } = usePrefs();
   const system = useColorScheme();
-  applyScheme(appearance === "auto" ? system : appearance);   // Settings can make the app always light or always dark
-  const look = isDark() ? "dark" : "light";
+  applyScheme(appearance === "auto" ? system : appearance, contrast === "high");   // Settings can make the app always light or always dark, and high contrast
+  setTextScale(textScale);   // web only: the words are drawn bigger
+  const lang = resolveLang(langPref, typeof navigator !== "undefined" ? navigator.language : "");
+  setDictionary(DICTIONARIES[lang]);   // web: every line is swapped for its translation as it is drawn
+  const rtl = isRtl(lang);
+  useEffect(() => { if (typeof document !== "undefined") { document.documentElement.lang = lang; document.documentElement.dir = rtl ? "rtl" : "ltr"; } }, [lang, rtl]);
+  const look = `${isDark() ? "dark" : "light"}${contrast === "high" ? "-high" : ""}${textScale === "normal" ? "" : `-${textScale}`}-${lang}`;
   const [fontsReady, fontError] = useFonts({ DMSerifDisplay: require("../../assets/fonts/DMSerifDisplay-Regular.ttf") });
   const [gaveUp, setGaveUp] = useState(false);
   useEffect(() => { const t = setTimeout(() => setGaveUp(true), 2500); return () => clearTimeout(t); }, []);
@@ -28,13 +38,13 @@ export default function RootLayout() {
   const ready = fontsReady || fontError || gaveUp;
   // One stable root: the opening animation sits on top and keeps playing while the fonts and then the app arrive underneath.
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View dir={rtl ? "rtl" : "ltr"} style={{ flex: 1, backgroundColor: colors.bg }}>
     {ready ? (
     <SafeAreaProvider>
       <SiteProvider look={look}>
       <MemoryProvider>
       <OrderProvider>
-        <StatusBar style={look === "dark" ? "light" : "dark"} />
+        <StatusBar style={isDark() ? "light" : "dark"} />
         <Stack screenOptions={{ headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.ink, headerShadowVisible: false, contentStyle: { backgroundColor: colors.bg }, headerTitleStyle: { fontWeight: "800" }, headerTitleAlign: "left" }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="orders" options={{ headerShown: false }} />
@@ -45,6 +55,7 @@ export default function RootLayout() {
           <Stack.Screen name="order" options={{ presentation: "modal", title: "My order" }} />
           <Stack.Screen name="checkout" options={{ presentation: "modal", title: "Pickup order" }} />
           <Stack.Screen name="history" options={{ presentation: "modal", title: "Past orders" }} />
+          <Stack.Screen name="giftcard" options={{ presentation: "modal", title: "Gift card" }} />
           <Stack.Screen name="settings" options={{ presentation: "modal", title: "Settings" }} />
           <Stack.Screen name="order-sent" options={{ presentation: "modal", title: "Order sent" }} />
           <Stack.Screen name="item" options={{ presentation: "modal", title: "Details" }} />

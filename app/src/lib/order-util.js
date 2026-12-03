@@ -126,3 +126,27 @@ export function readPayments(v) {
   if (!ok(v.applicationId, /^[A-Za-z0-9_-]{6,80}$/) || !ok(v.locationId, /^[A-Za-z0-9_-]{2,60}$/)) return null;
   return { applicationId: v.applicationId, locationId: v.locationId, environment: v.environment === "production" ? "production" : "sandbox" };
 }
+
+/** The gift card amounts the café's server offers, from its settings: { amounts: [cents ...], min, max }, or null when gift cards cannot be bought in the app. */
+export function readGiftSales(v) {
+  if (!v || typeof v !== "object") return null;
+  const whole = (n) => Number.isInteger(n) && n >= 100 && n % 100 === 0;
+  const min = whole(v.min) ? v.min : 500, max = whole(v.max) && v.max >= min ? v.max : 20000;
+  const amounts = (Array.isArray(v.amounts) ? v.amounts : []).filter((n) => whole(n) && n >= min && n <= max).slice(0, 6);
+  return amounts.length ? { amounts, min, max } : null;
+}
+
+/** The gift card amount chosen: mode is one of the offered amounts (in cents) or "custom" (typed whole dollars like "30"). Returns { cents, error }. */
+export function giftAmount(mode, custom, { min = 500, max = 20000 } = {}) {
+  if (Number.isInteger(mode)) return mode >= min && mode <= max && mode % 100 === 0 ? { cents: mode, error: "" } : { cents: 0, error: "Choose an amount." };
+  const t = String(custom || "").replace(/[$,\s]/g, "");
+  if (!t) return { cents: 0, error: "" };
+  if (!/^\d+$/.test(t)) return { cents: 0, error: "Type whole dollars, like 30." };
+  const cents = Number(t) * 100;
+  if (cents < min) return { cents: 0, error: "The smallest gift card is $" + min / 100 + "." };
+  if (cents > max) return { cents: 0, error: "The biggest gift card is $" + max / 100 + "." };
+  return { cents, error: "" };
+}
+
+/** 7783 3200 0123 4567: a gift card number in groups of four, to read out or type. */
+export const groupedNumber = (gan) => String(gan || "").replace(/\s+/g, "").replace(/(.{4})/g, "$1 ").trim();
